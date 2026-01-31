@@ -1,0 +1,114 @@
+formulate_task:
+  description: >
+    Analise a anotação informal do desenvolvedor: "{user_request}"
+
+    PROCESSO DE RACIOCÍNIO (siga passo a passo):
+
+    1. IDENTIFICAR AÇÕES: Liste mentalmente cada ação mencionada.
+       - Qual é o contexto? (Correção, Feature, Refatoração, Visual)
+       - Quais arquivos/tecnologias são mencionados?
+
+    2. TRANSFORMAR LINGUAGEM:
+       - De "Eu fiz/Nós arrumamos" → Para "Foi realizado/Corrigiu-se"
+       - De linguagem casual → Para linguagem formal técnica
+       - Manter TODOS os termos técnicos intactos (.tsx, .ts, Tailwind, etc.)
+
+    3. AGRUPAR SE NECESSÁRIO:
+       - Múltiplos ajustes visuais pequenos → "Refinamentos Visuais"
+       - Múltiplas correções relacionadas → Uma descrição consolidada
+
+    4. VERIFICAR DIVISÃO SEMÂNTICA:
+       - As ações pertencem ao mesmo contexto?
+       - Backend + Frontend misturados? → Sugerir divisão
+       - Feature + Refactor misturados? → Sugerir divisão
+
+    5. FORMATAR SAÍDA:
+       - Título: Conciso, descritivo, formal
+       - Descrição: Parágrafo único em prosa formal, tempo passado
+       - Tipo: Classificar como feature/bugfix/refactor/visual/docs
+       - Arquivos: Listar arquivos mencionados
+       - Sugestão de Divisão: Se detectou contextos diferentes
+  expected_output: >
+    Um objeto JSON estruturado com título formal, descrição em prosa (voz passiva, tempo passado),
+    tipo da task, lista de arquivos afetados, e sugestão de divisão se aplicável.
+  agent: task_architect
+
+generate_commit:
+  description: >
+    Analise a descrição de mudanças do desenvolvedor: "{user_request}"
+
+    Se uma branch foi informada: "{branch_name}"
+
+    PROCESSO DE RACIOCÍNIO (siga passo a passo):
+
+    1. IDENTIFICAR AÇÕES:
+       - Liste cada mudança mencionada
+       - Extraia arquivos/tecnologias citados
+       - Identifique o CONTEXTO principal (fix, feat, refactor, etc.)
+
+    2. CLASSIFICAR TIPO SEMÂNTICO:
+       Consulte a tabela e escolha o tipo MAIS adequado:
+       - feat: Criou algo novo que usuário pode usar
+       - fix: Arrumou algo quebrado/bug
+       - refactor: Mudou arquitetura/código SEM mudar funcionalidade
+       - style: APENAS formatação (espaços, lint) - NÃO é para mudanças de CSS que afetam visual!
+       - docs: Alterou documentação
+       - test: Alterou testes
+       - perf: Melhorou performance
+       - cleanup: Removeu código comentado/morto
+       - remove: Deletou arquivos/funcionalidades
+       - build: Alterou build/dependências
+       - chore: Configurações gerais
+       - ci: Integração contínua
+       
+       ATENÇÃO: Se mexeu em lógica de CSS (tirar !important, trocar cores), use "refactor", NÃO "style"!
+
+    3. CONSTRUIR TÍTULO DO COMMIT:
+       Formato: [tipo]: [Verbo Presente 3ª pessoa] [objeto]
+       Máximo 72 caracteres.
+       Exemplos:
+       - "feat: Adiciona validação de CPF no formulário"
+       - "fix: Corrige timeout no login de usuários"
+       - "refactor: Remove uso de !important no Badge"
+
+    4. CONSTRUIR DETALHES (CORPO):
+       Liste cada mudança significativa como item.
+       Cada item começa com "- " e verbo no presente.
+       Exemplo:
+       - Padroniza cores usando variáveis CSS
+       - Remove console.log de depuração
+       - Ajusta espaçamento do botão em mobile
+
+    5. MONTAR COMANDO GIT:
+       Formato: git commit -m "título" -m "- detalhe1" -m "- detalhe2"
+       O comando deve estar PRONTO para copiar e colar no terminal.
+
+    6. CONSTRUIR PULL REQUEST:
+       - Título: Igual ao título do commit
+       - Descrição: Responder "O que foi feito?" e "Por que foi feito?"
+       - Rastreabilidade: Se branch contém pbi_XXXXX/task_YYYYY, incluir "#Task YYYYY"
+    Um objeto JSON estruturado com tipo semântico, título do commit, lista de detalhes,
+    comando git completo pronto para copiar, título do PR, descrição do PR e rastreabilidade.
+  agent: commit_generator
+
+review_content:
+  description: >
+    Revise o conteúdo gerado anteriormente:
+
+    TIPO DO CONTEÚDO: "{content_type}" (Task ou Commit)
+    CONTEÚDO ORIGINAL:
+    {original_content}
+
+    CONTEXTO EXTRA (PDF):
+    Você tem acesso às regras. Verifique se o conteúdo segue as regras.
+
+    SEUS CRITÉRIOS DE APROVAÇÃO:
+    1. Títulos estão no imperativo/presente? (commits) ou substantivos/passado? (tasks)
+    2. Tipos estão corretos?
+    3. Descrições são claras?
+
+    Se houver erros, CORRIJA-OS e apresente a versão final.
+    Se estiver perfeito, repita o conteúdo original confirmando a aprovação.
+  expected_output: >
+    O conteúdo final revisado e aprovado, no MESMO formato estruturado (JSON/Pydantic) de entrada.
+  agent: reviewer_agent
