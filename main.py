@@ -240,7 +240,7 @@ def main():
     """Menu principal do sistema."""
     while True:
         print("\n" + "="*60)
-        print("🤖 ASSISTENTE DE DESENVOLVIMENTO COTIN")
+        print("🤖 Assistente de Desenvolvimento")
         print("="*60)
         print("\nEscolha uma opção:\n")
         print("  1️⃣  Tradutor Técnico (anotações → documentação formal)")

@@ -111,13 +111,41 @@ def get_config_data():
         'tasks': load_yaml('config/tasks.yaml')
     }
 
-def create_llm():
+# Lista de modelos ordenados por preferência de fallback (maior quota primeiro para fallback)
+GEMINI_MODELS = [
+    "gemini-2.5-flash",       # Primary - balanced
+    "gemini-2.5-flash-lite",  # Fallback 1 - high quota
+]
+
+# Modelo atual em uso (para tracking)
+current_model_index = 0
+
+def create_llm(model_name: str = None):
     """Cria e retorna a instância do LLM configurada."""
+    global current_model_index
+    model = model_name or GEMINI_MODELS[current_model_index]
     return LLM(
-        model="gemini-2.5-flash",
+        model=model,
         api_key=os.getenv("GOOGLE_API_KEY"),
         base_url="https://generativelanguage.googleapis.com/v1",
     )
+
+def get_current_model():
+    """Retorna o nome do modelo atual."""
+    return GEMINI_MODELS[current_model_index]
+
+def switch_to_next_model():
+    """Troca para o próximo modelo na lista de fallback. Retorna True se conseguiu, False se não há mais modelos."""
+    global current_model_index
+    if current_model_index < len(GEMINI_MODELS) - 1:
+        current_model_index += 1
+        return True
+    return False
+
+def reset_model():
+    """Reseta para o modelo primário."""
+    global current_model_index
+    current_model_index = 0
 
 def create_task_translator_crew(config, llm):
     """Cria a crew do Tradutor Técnico."""

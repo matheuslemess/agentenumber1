@@ -1,6 +1,6 @@
-# 🤖 Assistente de Desenvolvimento COTIN
+# 🤖 Assistente de Desenvolvimento
 
-Bem-vindo ao **Assistente de Desenvolvimento COTIN**, uma ferramenta inteligente projetada para padronizar e agilizar o fluxo de trabalho de desenvolvimento. Este projeto utiliza agentes de IA (CrewAI + Gemini) para transformar anotações informais em documentação formal e commits padronizados.
+Bem-vindo ao **Assistente de Desenvolvimento**, uma ferramenta inteligente projetada para padronizar e agilizar o fluxo de trabalho de desenvolvimento. Este projeto utiliza agentes de IA (CrewAI + Gemini) para transformar anotações informais em documentação formal e commits padronizados.
 
 ## 🚀 Funcionalidades
 

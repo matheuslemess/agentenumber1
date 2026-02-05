@@ -87,6 +87,7 @@ generate_commit:
        - Título: Igual ao título do commit
        - Descrição: Responder "O que foi feito?" e "Por que foi feito?"
        - Rastreabilidade: Se branch contém pbi_XXXXX/task_YYYYY, incluir "#Task YYYYY"
+  expected_output: >
     Um objeto JSON estruturado com tipo semântico, título do commit, lista de detalhes,
     comando git completo pronto para copiar, título do PR, descrição do PR e rastreabilidade.
   agent: commit_generator
