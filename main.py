@@ -1,266 +1,366 @@
+import os
+import time
+import re
 import core
 from models import TaskOutput, CommitOutput
 
-# Inicializa configurações e LLM
-config = core.get_config_data()
-llm = core.create_llm()
+# ─────────────────────────────────────────────
+# Cores ANSI para terminal
+# ─────────────────────────────────────────────
+GREEN   = "\033[92m"
+YELLOW  = "\033[93m"
+RED     = "\033[91m"
+CYAN    = "\033[96m"
+BOLD    = "\033[1m"
+DIM     = "\033[2m"
+RESET   = "\033[0m"
+
+def c(text, color):
+    return f"{color}{text}{RESET}"
+
+def header(title):
+    line = "═" * 60
+    print(f"\n{c(line, CYAN)}")
+    print(f"{c(f'  {title}', BOLD + CYAN)}")
+    print(f"{c(line, CYAN)}")
+
+def divider():
+    print(f"{c('─' * 60, DIM)}")
+
+def ok(msg):   print(f"  {c('✔', GREEN)}  {msg}")
+def warn(msg): print(f"  {c('⚠', YELLOW)}  {c(msg, YELLOW)}")
+def err(msg):  print(f"  {c('✖', RED)}  {c(msg, RED)}")
+def info(msg): print(f"  {c('ℹ', CYAN)}  {msg}")
+
+def multiline_input(prompt_color=GREEN):
+    """Lê múltiplas linhas até o usuário pressionar Enter duas vezes (linha vazia).
+    Suporta colar texto com quebras de linha sem vazar para o menu."""
+    print(f"  {c('(pressione Enter duas vezes para confirmar)', DIM)}")
+    lines = []
+    while True:
+        try:
+            line = input(f"  {c('│', prompt_color)} ")
+        except EOFError:
+            break
+        if line == "" and lines and lines[-1] == "":
+            # Duas linhas vazias seguidas = fim da entrada
+            # Remove a última linha vazia que serviu como sentinel
+            lines.pop()
+            break
+        lines.append(line)
+    return "\n".join(lines).strip()
+
+# ─────────────────────────────────────────────
+# Fallback de modelos (igual ao app.py)
+# ─────────────────────────────────────────────
+def execute_with_fallback(crew_func, config, inputs):
+    """Executa crew com fallback automático de modelos em caso de erro de cota."""
+    while True:
+        try:
+            llm = core.create_llm()
+            crew = crew_func(config, llm)
+            return crew.kickoff(inputs=inputs)
+        except Exception as e:
+            error_str = str(e)
+
+            if "429" in error_str or "RESOURCE_EXHAUSTED" in error_str or "quota" in error_str.lower():
+                if core.switch_to_next_model():
+                    new_model = core.get_current_model()
+                    warn(f"Quota esgotada! Trocando para: {c(new_model, BOLD)}")
+                    time.sleep(2)
+                    continue
+                else:
+                    wait_time = 20.0
+                    try:
+                        match = re.search(r"retry in (\d+(\.\d+)?)s", error_str)
+                        if match:
+                            wait_time = float(match.group(1)) + 2.0
+                    except:
+                        pass
+                    warn(f"Todos os modelos sem cota. Aguardando {wait_time:.1f}s...")
+                    time.sleep(wait_time)
+                    core.reset_model()
+                    info("Tentando novamente com o modelo principal...")
+                    continue
+
+            raise
 
 
-def run_task_translator():
-    """Executa o Tradutor Técnico de Documentação."""
-    print("\n" + "="*60)
-    print("🔧 TRADUTOR TÉCNICO DE DOCUMENTAÇÃO")
-    print("="*60)
-    print("\nTransformo suas anotações informais em documentação formal.")
-    print("Digite sua anotação de desenvolvimento:\n")
-    
-    user_input = input("> ")
-    
-    print("\n⏳ Processando...\n")
-    
-    crew = core.create_task_translator_crew(config, llm)
-    result = crew.kickoff(inputs={'user_request': user_input})
-    
-    print("\n" + "="*60)
-    print("📋 TASK GERADA")
-    print("="*60)
-    
-    if hasattr(result, 'pydantic') and result.pydantic:
-        task = result.pydantic
-        
-        tipo_emoji = {
-            'feature': '✨', 'bugfix': '🐛', 'refactor': '♻️',
-            'visual': '🎨', 'docs': '📝'
-        }
-        emoji = tipo_emoji.get(task.tipo, '📌')
-        
-        print(f"\n**Título:** {task.titulo}")
-        print(f"\n**Tipo:** {emoji} {task.tipo}")
-        print(f"\n**Descrição:**\n{task.descricao}")
-        
-        if task.arquivos_afetados:
-            print(f"\n**Arquivos Afetados:**")
-            for arquivo in task.arquivos_afetados:
-                print(f"  - {arquivo}")
-        
-        if task.sugestao_divisao:
-            print(f"\n⚠️ **Sugestão de Divisão:**\n   {task.sugestao_divisao}")
-        
-        # Salvar no histórico
-        history_content = f"# Task: {task.titulo}\n\n**Tipo:** {task.tipo}\n\n## Descrição\n\n{task.descricao}\n"
-        if task.arquivos_afetados:
-            history_content += f"\n## Arquivos Afetados\n\n- " + "\n- ".join(task.arquivos_afetados) + "\n"
-        saved_path = core.save_to_history(history_content, "task")
-        print(f"\n💾 Salvo em: {saved_path}")
-    else:
+# ─────────────────────────────────────────────
+# Helpers de exibição
+# ─────────────────────────────────────────────
+TIPO_EMOJI_TASK = {
+    'feature': '✨', 'bugfix': '🐛', 'refactor': '♻️',
+    'visual': '🎨', 'docs': '📝'
+}
+TIPO_EMOJI_COMMIT = {
+    'feat': '✨', 'fix': '🐛', 'refactor': '♻️', 'style': '💅',
+    'docs': '📝', 'test': '🧪', 'perf': '⚡', 'build': '🏗️',
+    'chore': '🔧', 'ci': '🔄', 'cleanup': '🧹', 'remove': '🗑️'
+}
+
+def show_task(task):
+    emoji = TIPO_EMOJI_TASK.get(task.tipo, '📌')
+    print(f"\n  {c('Tipo:', BOLD)}   {emoji} {task.tipo}")
+    print(f"  {c('Título:', BOLD)} {c(task.titulo, CYAN)}")
+    print(f"\n  {c('Descrição:', BOLD)}")
+    for linha in task.descricao.splitlines():
+        print(f"    {linha}")
+    if task.arquivos_afetados:
+        print(f"\n  {c('Arquivos afetados:', BOLD)}")
+        for arq in task.arquivos_afetados:
+            print(f"    {c('•', GREEN)} {arq}")
+    if task.sugestao_divisao:
+        warn(f"Sugestão de divisão: {task.sugestao_divisao}")
+
+def show_commit(commit):
+    emoji = TIPO_EMOJI_COMMIT.get(commit.tipo, '📌')
+    print(f"\n  {c('Tipo:', BOLD)}   {emoji} {commit.tipo}")
+    print(f"  {c('Título:', BOLD)} {c(commit.titulo, CYAN)}")
+
+    if commit.detalhes:
+        print(f"\n  {c('Detalhes:', BOLD)}")
+        for d in commit.detalhes:
+            print(f"    {c('•', GREEN)} {d}")
+
+    print(f"\n  {c('Comando Git (copie e cole):', BOLD)}")
+    divider()
+    print(f"  {c(commit.comando_git, BOLD + GREEN)}")
+    divider()
+
+    print(f"\n  {c('Pull Request:', BOLD)}")
+    print(f"  {c('Título:', BOLD)} {commit.pr_titulo}")
+    print(f"\n  {c('Descrição:', BOLD)}")
+    for linha in commit.pr_descricao.splitlines():
+        print(f"    {linha}")
+
+    if commit.rastreabilidade:
+        info(f"Rastreabilidade: {commit.rastreabilidade}")
+
+
+# ─────────────────────────────────────────────
+# Modos
+# ─────────────────────────────────────────────
+def ask_reviewer():
+    resp = input(f"\n  {c('Ativar agente revisor? (s/n, padrão: s):', CYAN)} ").strip().lower()
+    return resp != 'n'
+
+def run_task_translator(config, use_reviewer):
+    header("🔧 TRADUTOR TÉCNICO DE DOCUMENTAÇÃO")
+    print(f"\n  {DIM}Transformo suas anotações informais em documentação formal.{RESET}")
+    print(f"\n  Digite sua anotação de desenvolvimento:\n")
+
+    user_input = multiline_input()
+    if not user_input:
+        err("Nenhuma entrada fornecida.")
+        return
+
+    print(f"\n  {c('⏳ Gerando task...', YELLOW)}\n")
+
+    result = execute_with_fallback(
+        core.create_task_translator_crew,
+        config,
+        {'user_request': user_input}
+    )
+
+    if not (hasattr(result, 'pydantic') and result.pydantic):
+        err("Falha ao gerar task.")
         print(result)
+        return
 
+    task = result.pydantic
 
-def run_commit_generator():
-    """Executa o Gerador de Commits e PRs."""
-    print("\n" + "="*60)
-    print("🚀 GERADOR DE COMMITS E PULL REQUESTS")
-    print("="*60)
-    print("\nGero commits semânticos e PRs prontos para copiar.")
-    print("\nDigite a descrição das suas mudanças:\n")
-    
-    user_input = input("> ")
-    
-    branch_name = input("\n📌 Nome da branch (opcional, pressione Enter para pular): ").strip()
-    
-    print("\n⏳ Processando...\n")
-    
-    crew = core.create_commit_generator_crew(config, llm)
-    result = crew.kickoff(inputs={
-        'user_request': user_input,
-        'branch_name': branch_name if branch_name else "não informada"
-    })
-    
-    print("\n" + "="*60)
-    print("✅ COMMIT E PR GERADOS")
-    print("="*60)
-    
-    if hasattr(result, 'pydantic') and result.pydantic:
-        commit = result.pydantic
-        
-        tipo_emoji = {
-            'feat': '✨', 'fix': '🐛', 'refactor': '♻️', 'style': '💅',
-            'docs': '📝', 'test': '🧪', 'perf': '⚡', 'build': '🏗️',
-            'chore': '🔧', 'ci': '🔄', 'cleanup': '🧹', 'remove': '🗑️'
+    if use_reviewer:
+        print(f"\n  {c('⏳ Revisando qualidade...', YELLOW)}\n")
+        reviewer_func = lambda c_, l: core.create_reviewer_crew(c_, l, TaskOutput)
+        review = execute_with_fallback(
+            reviewer_func,
+            config,
+            {'content_type': 'Task', 'original_content': task.model_dump_json(indent=2)}
+        )
+        if hasattr(review, 'pydantic') and review.pydantic:
+            task = review.pydantic
+
+    header("📋 TASK GERADA")
+    show_task(task)
+    print()
+    ok("Concluído!")
+
+def run_commit_generator(config, use_reviewer):
+    header("🚀 GERADOR DE COMMITS E PULL REQUESTS")
+    print(f"\n  {DIM}Gero commits semânticos e PRs prontos para copiar.{RESET}")
+    print(f"\n  Digite a descrição das suas mudanças:\n")
+
+    user_input = multiline_input()
+    if not user_input:
+        err("Nenhuma entrada fornecida.")
+        return
+
+    branch_name = input(f"\n  {c('📌 Nome da branch (opcional, Enter para pular):', CYAN)} ").strip()
+
+    print(f"\n  {c('⏳ Gerando commit e PR...', YELLOW)}\n")
+
+    result = execute_with_fallback(
+        core.create_commit_generator_crew,
+        config,
+        {
+            'user_request': user_input,
+            'branch_name': branch_name if branch_name else "não informada"
         }
-        emoji = tipo_emoji.get(commit.tipo, '📌')
-        
-        print(f"\n**Tipo:** {emoji} {commit.tipo}")
-        print(f"\n**Título:** {commit.titulo}")
-        
-        print(f"\n**Detalhes:**")
-        for detalhe in commit.detalhes:
-            print(f"  - {detalhe}")
-        
-        print(f"\n" + "-"*60)
-        print("📋 COMANDO GIT (copie e cole):")
-        print("-"*60)
-        print(f"\n{commit.comando_git}\n")
-        
-        print("-"*60)
-        print("📝 PULL REQUEST:")
-        print("-"*60)
-        print(f"\n**Título:** {commit.pr_titulo}")
-        print(f"\n**Descrição:**\n{commit.pr_descricao}")
-        
-        if commit.rastreabilidade:
-            print(f"\n**Rastreabilidade:** {commit.rastreabilidade}")
-        
-        # Salvar no histórico
-        history_content = f"# Commit: {commit.titulo}\n\n**Tipo:** {commit.tipo}\n\n## Comando Git\n\n```bash\n{commit.comando_git}\n```\n\n## Pull Request\n\n**Título:** {commit.pr_titulo}\n\n{commit.pr_descricao}\n"
-        if commit.rastreabilidade:
-            history_content += f"\n**Rastreabilidade:** {commit.rastreabilidade}\n"
-        saved_path = core.save_to_history(history_content, "commit")
-        print(f"\n💾 Salvo em: {saved_path}")
-    else:
+    )
+
+    if not (hasattr(result, 'pydantic') and result.pydantic):
+        err("Falha ao gerar commit.")
         print(result)
+        return
 
+    commit = result.pydantic
 
-def run_pipeline():
-    """Executa o Pipeline Completo: Tradutor → Gerador de Commits."""
-    print("\n" + "="*60)
-    print("🔄 PIPELINE COMPLETO")
-    print("="*60)
-    print("\nEsse modo executa os DOIS agentes em sequência:")
-    print("  1️⃣  Tradutor → Gera task formal")
-    print("  2️⃣  Gerador → Cria commit e PR")
-    print("\nDigite sua anotação de desenvolvimento:\n")
-    
-    user_input = input("> ")
-    branch_name = input("\n📌 Nome da branch (opcional): ").strip()
-    
-    # ========== FASE 1: Tradutor Técnico ==========
-    print("\n" + "="*60)
-    print("⏳ FASE 1: Gerando Task Formal...")
-    print("="*60 + "\n")
-    
-    translator_crew = core.create_task_translator_crew(config, llm)
-    task_result = translator_crew.kickoff(inputs={'user_request': user_input})
-    
+    if use_reviewer:
+        print(f"\n  {c('⏳ Revisando qualidade...', YELLOW)}\n")
+        reviewer_func = lambda c_, l: core.create_reviewer_crew(c_, l, CommitOutput)
+        review = execute_with_fallback(
+            reviewer_func,
+            config,
+            {'content_type': 'Commit', 'original_content': commit.model_dump_json(indent=2)}
+        )
+        if hasattr(review, 'pydantic') and review.pydantic:
+            commit = review.pydantic
+
+    header("✅ COMMIT E PR GERADOS")
+    show_commit(commit)
+    print()
+    ok("Concluído!")
+
+def run_pipeline(config, use_reviewer):
+    header("🔄 PIPELINE COMPLETO")
+    print(f"\n  {DIM}Executa os DOIS agentes em sequência: Tradutor → Gerador de Commits.{RESET}")
+    print(f"\n  Digite sua anotação de desenvolvimento:\n")
+
+    user_input = multiline_input()
+    if not user_input:
+        err("Nenhuma entrada fornecida.")
+        return
+
+    branch_name = input(f"\n  {c('📌 Nome da branch (opcional, Enter para pular):', CYAN)} ").strip()
+
+    # ── Fase 1: Tradutor ──────────────────────────────────
+    print(f"\n  {c('⏳ [1/4] Gerando task formal...', YELLOW)}\n")
+    task_result = execute_with_fallback(
+        core.create_task_translator_crew,
+        config,
+        {'user_request': user_input}
+    )
+
     task_output = None
     if hasattr(task_result, 'pydantic') and task_result.pydantic:
         task_output = task_result.pydantic
-    
-    # ========== FASE 2: Gerador de Commits ==========
-    print("\n" + "="*60)
-    print("⏳ FASE 2: Gerando Commit e PR...")
-    print("="*60 + "\n")
-    
-    # Usar a task gerada como input para o gerador de commits
-    if task_output:
-        commit_input = f"Título: {task_output.titulo}\n\nDescrição: {task_output.descricao}"
-    else:
-        commit_input = user_input
-    
-    commit_crew = core.create_commit_generator_crew(config, llm)
-    commit_result = commit_crew.kickoff(inputs={
-        'user_request': commit_input,
-        'branch_name': branch_name if branch_name else "não informada"
-    })
-    
-    # ========== RESULTADO FINAL ==========
-    print("\n" + "="*60)
-    print("🎉 PIPELINE COMPLETO - RESULTADO FINAL")
-    print("="*60)
-    
-    # Exibir Task
-    print("\n" + "-"*60)
-    print("📋 TASK GERADA:")
-    print("-"*60)
-    
-    if task_output:
-        tipo_emoji = {
-            'feature': '✨', 'bugfix': '🐛', 'refactor': '♻️',
-            'visual': '🎨', 'docs': '📝'
+
+        # ── Fase 2: Revisor de Task ───────────────────────
+        if use_reviewer and task_output:
+            print(f"\n  {c('⏳ [2/4] Revisando task...', YELLOW)}\n")
+            reviewer_func = lambda c_, l: core.create_reviewer_crew(c_, l, TaskOutput)
+            review = execute_with_fallback(
+                reviewer_func,
+                config,
+                {'content_type': 'Task', 'original_content': task_output.model_dump_json(indent=2)}
+            )
+            if hasattr(review, 'pydantic') and review.pydantic:
+                task_output = review.pydantic
+
+    # ── Fase 3: Gerador de Commits ────────────────────────
+    commit_input = (
+        f"Título: {task_output.titulo}\n\nDescrição: {task_output.descricao}"
+        if task_output else user_input
+    )
+
+    print(f"\n  {c('⏳ [3/4] Gerando commit e PR...', YELLOW)}\n")
+    commit_result = execute_with_fallback(
+        core.create_commit_generator_crew,
+        config,
+        {
+            'user_request': commit_input,
+            'branch_name': branch_name if branch_name else "não informada"
         }
-        emoji = tipo_emoji.get(task_output.tipo, '📌')
-        
-        print(f"\n**Título:** {task_output.titulo}")
-        print(f"**Tipo:** {emoji} {task_output.tipo}")
-        print(f"\n**Descrição:**\n{task_output.descricao}")
-        
-        if task_output.arquivos_afetados:
-            print(f"\n**Arquivos:** {', '.join(task_output.arquivos_afetados)}")
-        
-        if task_output.sugestao_divisao:
-            print(f"\n⚠️ **Divisão sugerida:** {task_output.sugestao_divisao}")
-    else:
-        print(task_result)
-    
-    # Exibir Commit
-    print("\n" + "-"*60)
-    print("🚀 COMMIT E PR:")
-    print("-"*60)
-    
+    )
+
+    commit_output = None
     if hasattr(commit_result, 'pydantic') and commit_result.pydantic:
-        commit = commit_result.pydantic
-        
-        tipo_emoji = {
-            'feat': '✨', 'fix': '🐛', 'refactor': '♻️', 'style': '💅',
-            'docs': '📝', 'test': '🧪', 'perf': '⚡', 'build': '🏗️',
-            'chore': '🔧', 'ci': '🔄', 'cleanup': '🧹', 'remove': '🗑️'
-        }
-        emoji = tipo_emoji.get(commit.tipo, '📌')
-        
-        print(f"\n**Tipo:** {emoji} {commit.tipo}")
-        print(f"**Título:** {commit.titulo}")
-        
-        print(f"\n📋 COMANDO GIT:")
-        print(f"\n{commit.comando_git}")
-        
-        print(f"\n📝 PR - Título: {commit.pr_titulo}")
-        print(f"\n{commit.pr_descricao}")
-        
-        if commit.rastreabilidade:
-            print(f"\n**Rastreabilidade:** {commit.rastreabilidade}")
-            
-        # Salvar Pipeline no histórico
-        history_content = "# Pipeline Completo\n\n"
-        if task_output:
-            history_content += f"## Task\n\n**Título:** {task_output.titulo}\n\n**Tipo:** {task_output.tipo}\n\n{task_output.descricao}\n\n"
-        if hasattr(commit_result, 'pydantic') and commit_result.pydantic:
-            commit = commit_result.pydantic
-            history_content += f"## Commit\n\n**Tipo:** {commit.tipo}\n\n**Título:** {commit.titulo}\n\n```bash\n{commit.comando_git}\n```\n\n## Pull Request\n\n**Título:** {commit.pr_titulo}\n\n{commit.pr_descricao}\n"
-            if commit.rastreabilidade:
-                history_content += f"\n**Rastreabilidade:** {commit.rastreabilidade}\n"
-        saved_path = core.save_to_history(history_content, "pipeline")
-        print(f"\n💾 Salvo em: {saved_path}")
+        commit_output = commit_result.pydantic
+
+        # ── Fase 4: Revisor de Commit ─────────────────────
+        if use_reviewer and commit_output:
+            print(f"\n  {c('⏳ [4/4] Revisando commit...', YELLOW)}\n")
+            reviewer_func = lambda c_, l: core.create_reviewer_crew(c_, l, CommitOutput)
+            review = execute_with_fallback(
+                reviewer_func,
+                config,
+                {'content_type': 'Commit', 'original_content': commit_output.model_dump_json(indent=2)}
+            )
+            if hasattr(review, 'pydantic') and review.pydantic:
+                commit_output = review.pydantic
+
+    # ── Resultado Final ────────────────────────────────────
+    header("🎉 PIPELINE COMPLETO — RESULTADO FINAL")
+
+    print(f"\n{c('─' * 60, DIM)}")
+    print(f"  {c('📋 TASK GERADA', BOLD)}")
+    print(f"{c('─' * 60, DIM)}")
+    if task_output:
+        show_task(task_output)
     else:
-        print(commit_result)
-    
-    print("\n" + "="*60 + "\n")
+        err("Não foi possível gerar a task.")
+
+    print(f"\n{c('─' * 60, DIM)}")
+    print(f"  {c('🚀 COMMIT E PR', BOLD)}")
+    print(f"{c('─' * 60, DIM)}")
+    if commit_output:
+        show_commit(commit_output)
+    else:
+        err("Não foi possível gerar o commit.")
+
+    print()
+    ok("Pipeline concluído!")
 
 
+# ─────────────────────────────────────────────
+# Menu principal
+# ─────────────────────────────────────────────
 def main():
-    """Menu principal do sistema."""
+    # Habilitar cores ANSI no Windows
+    os.system("")
+
+    config = core.get_config_data()
+
     while True:
-        print("\n" + "="*60)
-        print("🤖 Assistente de Desenvolvimento")
-        print("="*60)
-        print("\nEscolha uma opção:\n")
-        print("  1️⃣  Tradutor Técnico (anotações → documentação formal)")
-        print("  2️⃣  Gerador de Commits/PRs (mudanças → git commit)")
-        print("  3️⃣  Pipeline Completo (anotação → task + commit)")
-        print("  0️⃣  Sair\n")
-        
-        choice = input("Opção: ").strip()
-        
-        if choice == "1":
-            run_task_translator()
-        elif choice == "2":
-            run_commit_generator()
-        elif choice == "3":
-            run_pipeline()
-        elif choice == "0":
-            print("\n👋 Até logo!\n")
+        header("🤖 ASSISTENTE DE DESENVOLVIMENTO — CLI")
+        print(f"\n  {c('Modelo atual:', DIM)} {c(core.get_current_model(), CYAN)}")
+        print(f"\n  Escolha uma opção:\n")
+        print(f"   {c('1', BOLD+CYAN)}  Tradutor Técnico  {DIM}(anotações → documentação formal){RESET}")
+        print(f"   {c('2', BOLD+CYAN)}  Gerador de Commits/PRs  {DIM}(mudanças → git commit){RESET}")
+        print(f"   {c('3', BOLD+CYAN)}  Pipeline Completo  {DIM}(anotação → task + commit){RESET}")
+        print(f"   {c('0', BOLD+RED)}  Sair\n")
+
+        choice = input(f"  {c('Opção:', CYAN)} ").strip()
+
+        if choice == "0":
+            print(f"\n  {c('👋 Até logo!', BOLD)}\n")
             break
-        else:
-            print("\n❌ Opção inválida. Tente novamente.")
+
+        if choice not in ("1", "2", "3"):
+            err("Opção inválida. Tente novamente.")
+            continue
+
+        use_reviewer = ask_reviewer()
+
+        if choice == "1":
+            run_task_translator(config, use_reviewer)
+        elif choice == "2":
+            run_commit_generator(config, use_reviewer)
+        elif choice == "3":
+            run_pipeline(config, use_reviewer)
+
+        input(f"\n  {c('Pressione Enter para voltar ao menu...', DIM)}")
 
 
 if __name__ == "__main__":

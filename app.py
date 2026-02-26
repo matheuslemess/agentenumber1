@@ -397,16 +397,6 @@ def main():
         
         st.divider()
         
-        st.markdown("### 📚 Base de Conhecimento")
-        uploaded_file = st.file_uploader("Atualizar Regras (PDF)", type="pdf")
-        if uploaded_file is not None:
-            if st.button("📤 Atualizar PDF"):
-                with st.spinner("Atualizando..."):
-                    msg = core.update_knowledge_base(uploaded_file)
-                st.success(msg)
-        
-        st.divider()
-        
         st.markdown("### 🕵️ Controle de Qualidade")
         use_reviewer = st.checkbox("Ativar Agente Revisor", value=True, help="O agente revisor verifica se o output segue 100% das regras.")
         

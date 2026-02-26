@@ -4,67 +4,87 @@ Bem-vindo ao **Assistente de Desenvolvimento**, uma ferramenta inteligente proje
 
 ## 🚀 Funcionalidades
 
-- **Tradutor Técnico**: Converte anotações rápidas e informais em descrições de tarefas formais e bem estruturadas (padrão Pydantic).
-- **Gerador de Commits**: Cria mensagens de commit semânticas e descrições de Pull Requests baseadas no padrão Conventional Commits e nas regras da sua base de conhecimento.
-- **Pipeline Completo**: Executa o fluxo de ponta a ponta: Anotação -> Task Formal -> Commit & PR.
-- **Interface Web (Streamlit)**: Uma UI moderna e amigável para interagir com os agentes.
-- **CLI (Command Line Interface)**: Modo terminal para execução rápida.
+- **Tradutor Técnico**: Converte anotações rápidas e informais em descrições de tarefas formais e bem estruturadas.
+- **Gerador de Commits**: Cria mensagens de commit semânticas e descrições de Pull Requests no padrão Conventional Commits.
+- **Pipeline Completo**: Executa o fluxo de ponta a ponta: Anotação → Task Formal → Commit & PR.
+- **Agente Revisor** _(opcional)_: Valida e refina o output de cada agente antes de exibir o resultado final.
+- **Fallback automático de modelos**: Em caso de quota esgotada, troca automaticamente para o modelo de backup e aguarda a liberação.
+- **Duas interfaces disponíveis**: CLI no terminal ou UI visual no navegador (Streamlit) — escolhida ao iniciar.
 
 ## 🛠️ Instalação
 
 Certifique-se de ter o Python 3.10+ instalado.
 
-1.  **Clone o repositório** (se aplicável) ou navegue até a pasta do projeto.
+1. **Clone o repositório** ou navegue até a pasta do projeto.
 
-2.  **Crie e ative um ambiente virtual**:
+2. **Crie e ative um ambiente virtual**:
 
-    ```bash
-    python -m venv .venv
-    # Windows
-    .venv\Scripts\activate
-    # Linux/Mac
-    source .venv/bin/activate
-    ```
+   ```bash
+   python -m venv .venv
+   # Windows CMD
+   .venv\Scripts\activate
+   # Git Bash / Linux / Mac
+   source .venv/Scripts/activate
+   ```
 
-3.  **Instale as dependências**:
-    ```bash
-    pip install -r requirements.txt
-    ```
+3. **Instale as dependências**:
+
+   ```bash
+   pip install -r requirements.txt
+   ```
 
 ## ⚙️ Configuração
 
-1.  Crie um arquivo `.env` na raiz do projeto (baseado no exemplo abaixo ou solicite a chave API).
-2.  Adicione sua chave da API do Google Gemini:
+1. Crie um arquivo `.env` na raiz do projeto.
+2. Adicione sua chave da API do Google Gemini:
 
-    ```env
-    GOOGLE_API_KEY=sua_chave_aqui
-    ```
+   ```env
+   GOOGLE_API_KEY=sua_chave_aqui
+   ```
 
 ## 📖 Como Usar
 
-### 🖥️ Interface Web (Recomendado)
+### ▶️ Iniciando (recomendado)
 
-Para uma experiência visual completa com histórico e feedback em tempo real:
+Use os scripts de atalho — eles ativam o ambiente virtual automaticamente e perguntam qual interface abrir:
+
+```bash
+# Git Bash
+bash start.sh
+
+# Windows CMD
+start.bat
+```
+
+Ao iniciar, aparece o menu de escolha:
+
+```
+  1  Terminal (CLI)        — roda direto no CMD
+  2  Navegador (Streamlit) — abre interface visual no browser
+  0  Sair
+```
+
+### 💻 CLI — Linha de Comando
+
+Execução direta no terminal (com venv ativo):
+
+```bash
+python run.py
+```
+
+> **Dica de input multi-linha:** nos campos de anotação, você pode colar textos com múltiplas linhas normalmente. Pressione **Enter duas vezes** (linha em branco) para confirmar a entrada.
+
+### 🖥️ Streamlit (Interface Web)
+
+Para abrir diretamente no browser:
 
 ```bash
 streamlit run app.py
 ```
 
-O navegador abrirá automaticamente em `http://localhost:8501`.
-
-### 💻 Linha de Comando (CLI)
-
-Para interagir via terminal:
-
-```bash
-python main.py
-```
-
-Siga as instruções do menu interativo.
+O navegador abrirá em `http://localhost:8501`.
 
 ### ✅ Rodando Testes
-
-Para verificar se tudo está funcionando corretamente:
 
 ```bash
 python tests/test_integration.py
@@ -72,13 +92,16 @@ python tests/test_integration.py
 
 ## 📂 Estrutura do Projeto
 
-- `core.py`: Lógica principal e configuração dos agentes CrewAI.
-- `models.py`: Definições dos modelos de dados (Pydantic) para saídas estruturadas.
-- `app.py`: Interface Web construída com Streamlit.
-- `main.py`: Ponto de entrada para a CLI.
-- `config/`: Arquivos YAML de configuração dos agentes e tasks.
-- `knowledge/`: Base de conhecimento (PDFs) para os agentes.
-- `history/`: Logs de tasks e commits gerados (Markdown).
+| Arquivo / Pasta | Descrição                                                            |
+| --------------- | -------------------------------------------------------------------- |
+| `run.py`        | **Ponto de entrada principal** — menu para escolher CLI ou Streamlit |
+| `start.bat`     | Atalho Windows CMD: ativa o `.venv` e chama `run.py`                 |
+| `start.sh`      | Atalho Git Bash: ativa o `.venv` e chama `run.py`                    |
+| `main.py`       | Lógica completa da CLI interativa                                    |
+| `app.py`        | Interface Web (Streamlit)                                            |
+| `core.py`       | Lógica dos agentes CrewAI, fallback de modelos e utilitários         |
+| `models.py`     | Modelos de dados Pydantic para saídas estruturadas                   |
+| `config/`       | Arquivos YAML de configuração dos agentes e tasks                    |
 
 ## 📄 Licença
 
